@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QR Scanner PWA</title>
+    <script src="https://unpkg.com/jsqr@1.4.0/dist/jsQR.js"></script>
+    <style>
+        body { text-align: center; font-family: sans-serif; background: #111; color: #fff; margin: 0; }
+        #video-container { position: relative; width: 100%; max-width: 500px; margin: auto; background: #000; }
+        video { width: 100%; height: auto; display: block; }
+        #overlay { position: absolute; top: 50%; left: 0; width: 100%; height: 2px; background: red; box-shadow: 0 0 10px red; }
+        #status { padding: 20px; font-weight: bold; background: #222; }
+    </style>
+</head>
+<body>
+    <h2>QRスキャナー</h2>
+    
+    <div id="video-container">
+        <video id="video" autoplay playsinline></video>
+        <div id="overlay"></div>
+    </div>
+
+    <div id="status">カメラを起動しています...</div>
+
+    <script>
+        const video = document.getElementById('video');
+        const status = document.getElementById('status');
+        
+        // 【重要】PCのサーバーのIPアドレスをここに書き換えてください
+        const PC_SERVER_URL = "http://192.168.0.176:5000/send";
+
+        // カメラ開始
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
+            .then(stream => {
+                video.srcObject = stream;
+                status.innerText = "QRコードをスキャンしてください";
+                requestAnimationFrame(tick);
+            })
+            .catch(err => {
+                status.innerText = "カメラエラー: " + err.message;
+                status.style.color = "red";
+            });
+
+        function tick() {
+            if (video.readyState === video.HAVE_ENOUGH_DATA) {
+                const canvas = document.createElement("canvas");
+                canvas.height = video.videoHeight;
+                canvas.width = video.videoWidth;
+                const ctx = canvas.getContext("2d");
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                
+                const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const code = jsQR(imageData.data, imageData.width, imageData.height);
+
+                if (code) {
+                    status.innerText = "読み取り成功: " + code.data;
+                    
+                    // PCのサーバーにデータを送信
+                    fetch(PC_SERVER_URL, {
+                        method: 'POST',
+                        mode: 'no-cors', // セキュリティエラー回避
+                        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                        body: 'data=' + encodeURIComponent(code.data)
+                    }).then(() => {
+                        alert("PCへ送信しました: " + code.data);
+                    });
+
+                    // 3秒間停止してから再開
+                    setTimeout(() => requestAnimationFrame(tick), 3000);
+                    return;
+                }
+            }
+            requestAnimationFrame(tick);
+        }
+    </script>
+</body>
+</html>
